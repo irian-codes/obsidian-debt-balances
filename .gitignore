@@ -1,0 +1,27 @@
+# Dependencies and build output
+node_modules/
+/dist/
+/main.js
+/coverage/
+
+# Local test runs and distribution archives
+/temp/
+.desktop/
+*.log
+*.zip
+*.bundle
+
+# Never include a vault or its plugin settings
+.obsidian/
+.trash/
+Debts/
+data.json
+
+# Local credentials and tool settings
+.env
+.env.*
+.npmrc
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

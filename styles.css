@@ -1,0 +1,7 @@
+.bases-embed[src="Debts/Debts.base"] .bases-thead,
+.bases-embed[src="Debts/Debts.base"] .bases-table-header {
+  --text-normal: #f8fafc;
+  --text-muted: #f8fafc;
+  background-color: #374151;
+  color: #f8fafc;
+}

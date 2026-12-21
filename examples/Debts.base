@@ -1,0 +1,32 @@
+summaries:
+  Net balance: if(values.filter(value.isType("number")).length == values.length, values.reduce(acc + (value * 100).round(), 0) / 100, "Check ledgers")
+filters:
+  and:
+    - file.folder == "Debts"
+    - file.ext == "md"
+    - file.properties.keys().contains("balance_cents")
+    - file.path != "Debts/Debts.md"
+formulas:
+  person: file.asLink(file.name)
+  size: if(note.balance_cents.isType("number"), note.balance_cents.abs(), -1)
+  balance: if(note.balance_cents.isType("number"), note.balance_cents / 100, "Check ledger")
+properties:
+  formula.person:
+    displayName: Person
+  formula.balance:
+    displayName: Outstanding balance (€)
+views:
+  - type: table
+    name: Balances
+    order:
+      - formula.person
+      - formula.balance
+    sort:
+      - property: formula.person
+        direction: ASC
+      - property: formula.balance
+        direction: DESC
+      - property: formula.size
+        direction: DESC
+    summaries:
+      formula.balance: Net balance
