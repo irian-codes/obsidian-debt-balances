@@ -50,7 +50,7 @@ Local edits commit when you leave a Live Preview cell. Minimizing or locking the
 
 File changes from Sync, Source mode or other editors wait for five quiet seconds per file. A focused table cell defers the update even after that delay. This cannot prevent another device from changing the same note through Sync.
 
-The plugin targets Obsidian 1.10.0 or later. Integration tests use Obsidian 1.15.1 and Power Tables 1.60.0. See [testing and compatibility](docs/testing.md) for the Linux suite, Android checks and upgrade risks.
+The plugin targets Obsidian 1.10.0 or later. Integration tests use Obsidian 1.15.1 and Power Tables 1.60.0. Use the [disposable Docker runner](docs/desktop-docker.md) for a headless Linux host. See [testing and compatibility](docs/testing.md) for native Linux tests, Android checks and upgrade risks.
 
 ## License
 
