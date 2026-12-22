@@ -21,6 +21,8 @@ scripts/desktop-docker.sh
 
 For one group, pass `test/desktop/input.test.cjs` or `test/desktop/sync.test.cjs` as an argument. Each invocation prepares a fresh image, runs the unit suite, builds both plugin layouts, prints their SHA-256 hashes, then runs the selected desktop tests. A full run includes 17 unit tests and 14 desktop scenarios at version 0.1.4. Check the exit status and both test summaries. The split-screen screenshot stays in temporary storage and disappears on exit.
 
+After the final summary, XFCE may print `Name org.xfce.Xfconf lost on the message dbus, exiting` as its private D-Bus session closes. This occurred during teardown on a passing run. Investigate any earlier disconnect, failed test, nonzero exit or cleanup failure.
+
 ## What runs where
 
 1. [The host helper](../scripts/desktop-docker.sh) verifies the fixture, prepares the container profile and stages npm dependencies. It obtains the official Node 26.15.0 Bookworm slim image by amd64 digest.
