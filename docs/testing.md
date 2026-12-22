@@ -6,7 +6,9 @@ With dependencies installed via `npm ci`, run `npm test` for the ledger parser, 
 
 ## Desktop integration
 
-See [Disposable Ubuntu desktop setup and cleanup](desktop-vm.md) for the package plan, verified installer and test fixture.
+For a headless server, use the [disposable Docker runner](desktop-docker.md). It stages dependencies, runs both test suites and removes its own desktop environment.
+
+### Native Linux alternative
 
 Use Linux with a non-root account, non-interactive sudo for network namespace setup, `unshare`, `setpriv`, `ip`, Xvfb, xauth, Openbox, xdotool and dbus-run-session. Supply a trusted Obsidian executable and a trusted Power Tables directory containing `main.js`, `manifest.json` and `styles.css`. The harness automatically enables these plugins in disposable profiles.
 
