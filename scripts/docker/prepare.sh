@@ -10,9 +10,9 @@ apt-get install -y --no-install-recommends \
   libgs10- libgs10-common- libgs-common-
 rm -rf /var/lib/apt/lists/*
 curl -fsSL --proto '=https' --proto-redir '=https' \
-  https://github.com/obsidianmd/obsidian-releases/releases/download/v1.15.1/obsidian_1.15.1_amd64.deb \
+  https://github.com/obsidianmd/obsidian-releases/releases/download/v1.16.2/obsidian_1.16.2_amd64.deb \
   -o /tmp/obsidian.deb
-echo "f77b6dfc8c040214f2febad2b1b9b051b6a838a47b0f4fb90a31cfcb79b8fcec  /tmp/obsidian.deb" | sha256sum -c -
+echo "e9423adc37eda5fd60abb335a4c3b5e008c204ec90dfb59b7ab68dc557bcaeaf  /tmp/obsidian.deb" | sha256sum -c -
 dpkg-deb -x /tmp/obsidian.deb /tmp/desktop
 mv /tmp/desktop/opt/Obsidian /opt/
 chmod u-s /opt/Obsidian/chrome-sandbox

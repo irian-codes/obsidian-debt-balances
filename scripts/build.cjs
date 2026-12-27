@@ -19,7 +19,7 @@ for (const [target, folder] of [['test-a', 'Debts'], ['personal', 'Debts/Contact
     platform: 'browser',
     format: 'cjs',
     target: 'es2022',
-    external: ['obsidian', '@codemirror/state'],
+    external: ['obsidian', '@codemirror/state', '@codemirror/view'],
     define: { LEDGER_FOLDER: JSON.stringify(folder) },
     minify: true,
     // Obsidian Sync can distribute main.js without the accompanying license file.

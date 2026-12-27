@@ -1,6 +1,5 @@
 const MAX_CENTS = BigInt(Number.MAX_SAFE_INTEGER);
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
-const POWER_TABLES_SPAN = /^<span\b[^>]*\bclass="ptb(?: [^"]*)?"[^>]*>([^<>]*)<\/span>$/;
 
 function splitRow(line) {
   const trimmed = line.trim();
@@ -15,12 +14,8 @@ function splitRow(line) {
   return cells.map((cell) => cell.trim());
 }
 
-function cellText(cell) {
-  return (POWER_TABLES_SPAN.exec(cell)?.[1] ?? cell).trim();
-}
-
 function amountInCents(text) {
-  const amount = /^([+-]?)(\d+)(?:\.(\d{1,2}))?$/.exec(cellText(text));
+  const amount = /^([+-]?)(\d+)(?:\.(\d{1,2}))?$/.exec(text);
   if (!amount) return null;
   const [, sign, whole, fraction = ''] = amount;
   const cents = BigInt(whole) * 100n + BigInt(fraction.padEnd(2, '0'));
@@ -38,13 +33,9 @@ function transactionSection(markdown) {
   let commentEnd;
   let listIndent;
   let section;
-  const offsets = [];
-  let offset = 0;
   let inSection = false;
   let previousLine = '';
   for (const source of markdown.split(/\r?\n/)) {
-    const start = offset;
-    offset += source.length + (markdown[start + source.length] === '\r' ? 2 : 1);
     const marker = !commentEnd && /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(source);
     if (fence) {
       if (marker && marker[1][0] === fence[0] && marker[1].length >= fence.length && !marker[2].trim()) {
@@ -55,7 +46,7 @@ function transactionSection(markdown) {
 
     const indentation = source.match(/^ */)[0].length;
     if (!commentEnd && (/^ *\t/.test(source) || indentation >= 4)) {
-      // Power Tables includes indented pipe rows only while the table is contiguous.
+      // Indented code blocks cannot start a ledger.
       const continuesTable = inSection && section.at(-1)?.trimStart().startsWith('|') && source.trimStart().startsWith('|');
       if (!continuesTable) {
         if (inSection) section.push('');
@@ -110,18 +101,11 @@ function transactionSection(markdown) {
         section = [];
       }
     } else if (inSection) {
-      // A normalized comment line cannot supply safe editor coordinates.
-      if (line === source) offsets[section.length] = start;
       section.push(line);
     }
     previousLine = line.trim();
   }
-  return section && { lines: section, offsets };
-}
-
-function isBalanceFormula(cell) {
-  const formula = POWER_TABLES_SPAN.test(cell) ? /\bdata-f="([^"]*)"/.exec(cell)?.[1] : cell;
-  return /^=(?:SUM\s*\(\s*C:C\s*\)|ROUND\s*\(\s*SUM\s*\(\s*C:C\s*\)\s*,\s*2\s*\))$/i.test(formula ?? '');
+  return section;
 }
 
 function looksLikeRow(line) {
@@ -129,57 +113,54 @@ function looksLikeRow(line) {
   return text.startsWith('|') || /^\d{4}-\d{2}-\d{2}[ \t]*\|/.test(text) || (text.match(/\|/g)?.length ?? 0) >= 2;
 }
 
-function parseLedger(markdown) {
-  const section = transactionSection(markdown.replace(/^\uFEFF/, ''));
-  if (!section) return section;
-  const { lines, offsets } = section;
+function invalid(issue) {
+  return { cents: null, issue };
+}
 
-  const header = lines.findIndex((line) => line.trim());
-  const columns = splitRow(lines[header] ?? '')?.map(cellText);
+// An absent section is only an error for a previously tracked note. A valid
+// table with no transactions has a real balance of zero.
+function parseLedger(markdown) {
+  const lines = transactionSection(markdown.replace(/^\uFEFF/, ''));
+  if (lines === undefined) return;
+  if (lines === null) return invalid('Keep only one Transactions section.');
+
+  const header = lines.findIndex(line => line.trim());
+  if (header < 0) return invalid('Transactions table not found.');
+  const columns = splitRow(lines[header]);
+  if (!columns) return invalid('Transactions table not found.');
+  if (columns.join('|') !== 'Date|Concept|Amount (€)') {
+    return invalid('Use Date, Concept and Amount (€) as the Transactions columns.');
+  }
   const delimiter = splitRow(lines[header + 1] ?? '');
-  if (columns?.join('|') !== 'Date|Concept|Amount (€)' ||
-      delimiter?.length !== 3 || !delimiter.every((cell) => /^:?-{3,}:?$/.test(cell))) return null;
-  const formula = splitRow(lines[header + 2] ?? '');
-  if (formula?.length !== 3 || cellText(formula[0]) || cellText(formula[1]) !== 'Balance' ||
-      !isBalanceFormula(formula[2])) return null;
+  if (delimiter?.length !== 3 || !delimiter.every(cell => /^:?-{3,}:?$/.test(cell))) {
+    return invalid('Check the separator under the Transactions columns.');
+  }
 
   let balance = 0n;
-  for (let index = header + 3; index < lines.length; index++) {
+  const first = header + 2;
+  for (let index = first; index < lines.length; index++) {
+    const row = 'Row ' + (index - first + 1);
     const cells = splitRow(lines[index]);
     if (!cells) {
-      if (ISO_DATE.test(lines[index].trim()) || lines.slice(index).some(looksLikeRow)) return null;
+      if (lines.slice(index).some(line => looksLikeRow(line) || ISO_DATE.test(line.trim()))) {
+        return invalid(row + ' breaks the Transactions table. Keep the rows together.');
+      }
       break;
     }
-    if (cells.length !== 3) return null;
+    if (cells.length !== 3) return invalid(row + ' needs three cells.');
     const [date, concept, amount] = cells;
-    const dateText = cellText(date);
-    const conceptText = cellText(concept);
-    if (!dateText && !conceptText && !cellText(amount)) continue;
+    if (!date && !concept && !amount) continue;
+    if (!date) return invalid(row + ' has a missing date.');
+    if (!isDate(date)) return invalid(row + ' has an invalid date. Use YYYY-MM-DD.');
+    if (!concept) return invalid(row + ' has a missing concept.');
+    if (!amount) return invalid(row + ' has a missing amount.');
 
     const cents = amountInCents(amount);
-    if (!isDate(dateText) || !conceptText || cents === null) return null;
+    if (cents === null) return invalid(row + ' has an invalid amount. Use a number like 12.50.');
     balance += cents;
   }
-  if (balance < -MAX_CENTS || balance > MAX_CENTS) return null;
-  const line = offsets[header + 2];
-  return { cents: Number(balance), line, row: lines[header + 2], cell: formula[2] };
+  if (balance < -MAX_CENTS || balance > MAX_CENTS) return invalid('The balance exceeds the safe range for cents.');
+  return { cents: Number(balance) };
 }
 
-function readLedger(markdown) {
-  const ledger = parseLedger(markdown);
-  return ledger && ledger.cents;
-}
-
-// Power Tables stores the result as text inside its formula span. Only a
-// numeric cache in the validated Balance row is safe to update in place.
-function formulaChange(markdown, start, { cents, line, row, cell }) {
-  const value = POWER_TABLES_SPAN.exec(cell)?.[1];
-  if (!value || !/^-?\d+(?:\.\d+)?$/.test(value) || cell.includes('data-fmt=')) return;
-  const insert = String(cents / 100);
-  if (insert === value || line === undefined || amountInCents(insert) !== BigInt(cents)) return;
-  const from = start + line + row.lastIndexOf(cell) + cell.lastIndexOf('</span>') - value.length;
-  if (markdown.slice(from, from + value.length) !== value) return;
-  return { from, to: from + value.length, insert };
-}
-
-module.exports = { readLedger, parseLedger, formulaChange };
+module.exports = { parseLedger, splitRow, amountInCents };

@@ -12,7 +12,6 @@ export HOME=/tmp
 mkdir project
 cd project
 tar -xf - --no-same-owner
-export POWER_TABLES_DIR="$PWD/powertables"
 export OBSIDIAN_BIN=/opt/Obsidian/obsidian
 node --test test/*.test.cjs
 node scripts/build.cjs

@@ -1,5 +1,5 @@
 const { isAlias, isMap, isScalar, parseDocument } = require('yaml');
-const { parseLedger, formulaChange } = require('./ledger');
+const { parseLedger } = require('./ledger');
 
 const BALANCE = 'balance_cents';
 
@@ -52,33 +52,32 @@ function planBalance(markdown, getFrontMatterInfo) {
   const note = markdown.slice(bom.length);
   const info = getFrontMatterInfo(note);
   const ledger = parseLedger(note.slice(info.contentStart));
-  const balance = ledger && ledger.cents;
   const plan = next => ({
     markdown: next,
-    formula: ledger && formulaChange(markdown, bom.length + info.contentStart, ledger),
+    issue: ledger === undefined ? 'Transactions table not found.' : ledger.issue,
   });
   const newline = note.includes('\r\n') ? '\r\n' : '\n';
   if (!info.exists) {
-    if (balance === undefined) return { markdown };
+    if (ledger === undefined) return { markdown };
     if (/^---[ \t]*(?:\r?\n|$)/.test(note)) {
       throw new Error('Close the frontmatter block before calculating the balance.');
     }
-    return plan(bom + ['---', `${BALANCE}: ${balance}`, '---', note].join(newline));
+    return plan(bom + ['---', `${BALANCE}: ${ledger.cents}`, '---', note].join(newline));
   }
 
   const source = note.slice(info.from, info.to);
   const document = parseMapping(source);
   const map = document.contents;
   if (map?.items.some(({ key }) => isAlias(key) || (key?.source === '<<' && typeof key.value === 'symbol'))) {
-    if (balance === undefined && !Object.hasOwn(document.toJS(), BALANCE)) return { markdown };
+    if (ledger === undefined && !Object.hasOwn(document.toJS(), BALANCE)) return { markdown };
     throw new Error('Use explicit top-level frontmatter keys for ledger properties.');
   }
   if (map?.has('ai_claimed_at') || map?.has('ai_claimed_by')) return { markdown };
 
   const present = map?.has(BALANCE);
-  if (!present && balance === undefined) return { markdown };
+  if (!present && ledger === undefined) return { markdown };
   // Removing the table clears the derived value so the Base can flag the ledger.
-  const value = balance ?? null;
+  const value = ledger?.cents ?? null;
   const node = map?.get(BALANCE, true);
   if (present && isScalar(node) && node.value === value) return plan(markdown);
 
@@ -92,8 +91,4 @@ function planBalance(markdown, getFrontMatterInfo) {
   return plan(bom + note.slice(0, info.from) + next + note.slice(info.to));
 }
 
-function updateBalance(markdown, getFrontMatterInfo) {
-  return planBalance(markdown, getFrontMatterInfo).markdown;
-}
-
-module.exports = { planBalance, updateBalance };
+module.exports = { planBalance };
