@@ -31,7 +31,8 @@ Start with the [sample ledger](../README.md#try-a-ledger) in a test vault. Confi
 2. Replace the amount with `25` and tap the Concept cell. Keep that cell focused. Check the Base shows **17.34** and the property shows **1734**.
 3. Enter `12.` and go to the home screen without leaving the cell. On return check that the Base flags the ledger. Finish the amount as `12.34`, lock and unlock the phone, then check for **4.68** and **468**.
 4. Insert a blank row using the native table controls. Leave it blank and confirm the balance holds. Fill just the date, then leave the table. Expect **Check ledger** and a notice identifying the row. Complete it with a concept and `-4.68` to settle the ledger.
-5. On a disposable copy, delete every transaction using the native row menu. Keep the header and separator and verify zero. Delete the table itself and check for **Check ledger**. Use Undo or restore the copy. Never remove real transactions to perform this test.
+5. Finish a new row and switch directly to another note. Check that the balance updates without a missing-amount warning. Repeat with an incomplete amount such as `12.` and check for a single invalid-amount notice. Correct the amount.
+6. On a disposable copy, delete every transaction using the native row menu. Keep the header and separator and verify zero. Delete the table itself and check for **Check ledger**. Use Undo or restore the copy. Never remove real transactions to perform this test.
 
 ## Upgrade checks
 

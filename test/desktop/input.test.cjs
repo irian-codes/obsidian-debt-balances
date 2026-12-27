@@ -255,3 +255,33 @@ test('a new native ledger with one blank row starts at zero and accepts an offse
   assert.match(disk(), /Adjustment\s*\|\s*-4\.25/);
   assert.equal(await page.locator('.notice').filter({ hasText: 'Debt Balances' }).count(), 0);
 });
+
+test('finishing a row before switching notes discards the earlier missing-amount warning', async t => {
+  const { page, enter, open, disk, state } = await desktop(t);
+  await enter();
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('2026-12-03');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('Lunch');
+  await page.keyboard.press('Tab');
+  await wait(400);
+  assert.equal((await state()).balance, 'null');
+  assert.equal((await state()).col, 2);
+  await page.keyboard.type('2.34', { delay: 20 });
+  await open('Elsewhere.md');
+  await wait(1500);
+  assert.match(disk(), /balance_cents: 334\n/);
+  assert.equal(await page.locator('.notice').filter({ hasText: 'Debt Balances' }).count(), 0);
+});
+
+test('finishing with an invalid amount before switching notes reports the saved problem', async t => {
+  const { page, enter, open, disk } = await desktop(t);
+  await enter();
+  await page.keyboard.type('2.');
+  await open('Elsewhere.md');
+  await page.locator('.notice').filter({ hasText: 'Row 1 has an invalid amount' }).waitFor({ timeout: 3500 });
+  // The notice may arrive while the property write is still in flight.
+  for (let i = 0; i < 30 && !disk().includes('balance_cents: null'); i++) await wait(50);
+  assert.match(disk(), /balance_cents: null\n/);
+  assert.equal(disk('Elsewhere.md'), '# Outside the ledger\n');
+});

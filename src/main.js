@@ -154,6 +154,8 @@ module.exports = class DebtBalances extends Plugin {
     // During navigation Obsidian clears the buffer before replacing view.file.
     // It has already saved the ledger. Never write back the recycled editor.
     if (view.file !== file || view.getMode() !== 'source' || !view.editor.getValue()) {
+      // Discard the previous cell's warning until we check the final saved row.
+      this.deferred.delete(file);
       this.schedule(file, 'local');
       return;
     }
@@ -206,19 +208,20 @@ module.exports = class DebtBalances extends Plugin {
     if (!ready()) return;
     const current = await this.app.vault.read(file);
     if (!ready()) return;
-    let plan = planBalance(current, getFrontMatterInfo);
-    if (plan.markdown !== current) {
-      await this.app.vault.process(file, latest => {
-        if (!ready()) return latest;
-        plan = planBalance(latest, getFrontMatterInfo);
-        return plan.markdown;
-      });
-      if (!ready()) return;
-    }
-    // A background scan must not open a notice for every invalid ledger.
-    if (!plan.issue || request.reason === 'local' || this.views().some(view => view.file === file)) {
-      this.feedback(file, plan.issue);
-    }
+    // Report the validated snapshot before writing. Our own modify event can
+    // replace this request, losing the local notice after navigation.
+    const report = ({ markdown, issue }) => {
+      if (!issue || request.reason === 'local' || this.views().some(view => view.file === file)) {
+        this.feedback(file, issue);
+      }
+      return markdown;
+    };
+    const plan = planBalance(current, getFrontMatterInfo);
+    if (plan.markdown === current) return report(plan);
+    await this.app.vault.process(file, latest => {
+      if (!ready()) return latest;
+      return report(planBalance(latest, getFrontMatterInfo));
+    });
   }
 
   feedback(file, issue) {
