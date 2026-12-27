@@ -1,3 +1,5 @@
+.markdown-reading-view:has(.metadata-property[data-property-key="balance_cents"]) table thead:has(th:nth-child(3):last-child[align="right"]) th,
+.markdown-source-view:has(.metadata-property[data-property-key="balance_cents"]) table thead:has(th:nth-child(3):last-child[align="right"]) th,
 .bases-embed[src="Debts/Debts.base"] .bases-thead,
 .bases-embed[src="Debts/Debts.base"] .bases-table-header {
   --text-normal: #f8fafc;

@@ -16,7 +16,6 @@ balance_cents: ${cents}
 
 | Date | Concept | Amount (€) |
 | --- | --- | ---: |
-| | Balance | <span class="ptb" data-f="=ROUND(SUM(C:C),2)">${amount}</span> |
 | 2026-12-01 | Sample | ${amount} |
 
 After table
@@ -37,7 +36,7 @@ const x = (...args) => execFileSync('xdotool', args, {
   encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'pipe'],
 }).trim();
 
-async function desktop(t, { build = 'dist/test-a', folder = 'Debts', reverse = false, data = ledger() } = {}) {
+async function desktop(t, { build = 'dist/test-a', folder = 'Debts', data = ledger() } = {}) {
   assert.ok(process.getuid() !== 0);
   assert.ok(Object.values(os.networkInterfaces()).flat().every(i => i.internal),
     'Run scripts/desktop.sh to isolate the debugging port');
@@ -46,7 +45,7 @@ async function desktop(t, { build = 'dist/test-a', folder = 'Debts', reverse = f
   const config = join(root, '.config/obsidian');
   const settings = join(vault, '.obsidian');
   const write = (file, obj) => fs.writeFileSync(file, JSON.stringify(obj));
-  const plugins = ['powertables', 'debt-balances'];
+  const plugins = ['debt-balances'];
   const sample = folder + '/Sample.md';
   fs.mkdirSync(config, { recursive: true });
   fs.mkdirSync(join(vault, folder), { recursive: true });
@@ -55,8 +54,7 @@ async function desktop(t, { build = 'dist/test-a', folder = 'Debts', reverse = f
     vaults: { abdef01234567890: { path: vault, ts: Date.now(), open: true } }, disableGpu: true,
   });
   write(join(settings, 'app.json'), { livePreview: true, defaultViewMode: 'source' });
-  write(join(settings, 'community-plugins.json'), reverse ? plugins.reverse() : plugins);
-  install(settings, 'powertables', process.env.POWER_TABLES_DIR);
+  write(join(settings, 'community-plugins.json'), plugins);
   install(settings, 'debt-balances', build);
   fs.writeFileSync(join(vault, sample), data);
   fs.writeFileSync(join(vault, 'Elsewhere.md'), '# Outside the ledger\n');
@@ -109,9 +107,9 @@ async function desktop(t, { build = 'dist/test-a', folder = 'Debts', reverse = f
   await open(sample);
   await page.bringToFront();
   await page.waitForFunction(() => document.hasFocus());
-  const cell = (col = 2, row = 1) =>
+  const cell = (col = 2, row = 0) =>
     page.locator('.markdown-source-view:visible table tbody tr').nth(row).locator('td').nth(col);
-  const enter = async (col = 2, row = 1) => {
+  const enter = async (col = 2, row = 0) => {
     await cell(col, row).click();
     await cell(col, row).locator('[contenteditable=true]:focus').waitFor();
     await page.keyboard.press('End');
@@ -123,7 +121,6 @@ async function desktop(t, { build = 'dist/test-a', folder = 'Debts', reverse = f
       col: cell?.cellIndex ?? -1, row: cell?.parentElement.sectionRowIndex ?? -1,
       text: cell ? document.activeElement.textContent : null,
       balance: data.match(/^balance_cents: (.*)$/m)?.[1],
-      formula: data.match(/data-f="[^"]+">([^<]+)</)?.[1],
       focused: document.hasFocus(),
     };
   });

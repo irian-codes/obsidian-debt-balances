@@ -1,7 +1,7 @@
-const { getFrontMatterInfo, Notice, Plugin, TFile } = require('obsidian');
+const { editorLivePreviewField, getFrontMatterInfo, Notice, Plugin, TFile } = require('obsidian');
 const { Transaction } = require('@codemirror/state');
-const { planBalance, updateBalance } = require('./frontmatter');
-const { PowerTables } = require('./power-tables');
+const { EditorView } = require('@codemirror/view');
+const { planBalance } = require('./frontmatter');
 
 const EXTERNAL_DELAY = 5000;
 const CELL = '.cm-table-widget :is(td, th) [contenteditable=true]';
@@ -26,17 +26,17 @@ function propertyChange(current, next) {
   return { from, to, insert: next.slice(from, end) };
 }
 
-function updateEditor(editor, powerEnabled) {
+function updateEditor(editor) {
   const current = editor.getValue();
-  const { markdown, formula } = planBalance(current, getFrontMatterInfo);
-  // Two independent ranges keep the table widget and the next input alive.
-  // Never replace the intervening Markdown or the whole formula row.
-  const changes = [propertyChange(current, markdown), powerEnabled && formula].filter(Boolean);
-  if (!changes.length) return;
-  editor.cm.dispatch({
-    changes,
-    annotations: Transaction.addToHistory.of(false),
-  });
+  const { markdown, issue } = planBalance(current, getFrontMatterInfo);
+  const changes = propertyChange(current, markdown);
+  if (changes) {
+    editor.cm.dispatch({
+      changes,
+      annotations: Transaction.addToHistory.of(false),
+    });
+  }
+  return issue;
 }
 
 module.exports = class DebtBalances extends Plugin {
@@ -45,27 +45,22 @@ module.exports = class DebtBalances extends Plugin {
     this.pending = new Map();
     this.local = new Map();
     this.errors = new WeakMap();
-    this.power = new PowerTables(this.app, isLedger, file => this.editing(file), file => {
-      if (!this.pending.has(file)) this.schedule(file);
-    }, (file, editor) => {
-      const view = this.views().find(v => v.file === file && v.editor === editor);
-      if (view && !this.editing(file)) this.commit(view, file);
-    });
+    this.deferred = new Map();
 
     const { workspace, vault } = this.app;
     for (const event of ['create', 'modify', 'rename']) {
       this.registerEvent(vault.on(event, file => this.schedule(file)));
     }
-    this.registerEvent(vault.on('delete', file => this.cancel(file)));
+    this.registerEvent(vault.on('delete', file => {
+      this.cancel(file);
+      this.deferred.delete(file);
+    }));
     this.watch(document);
+    this.registerEditorExtension(EditorView.updateListener.of(update => this.tableResized(update)));
     this.registerEvent(workspace.on('window-open', (_, win) => this.watch(win.document)));
     this.registerEvent(workspace.on('file-open', () => this.settle()));
-    this.registerEvent(workspace.on('editor-change', (_, info) => {
-      if (isLedger(info?.file)) this.power.attach();
-    }));
     workspace.onLayoutReady(() => {
       if (!this.active) return;
-      this.power.attach();
       for (const file of vault.getMarkdownFiles()) {
         if (isLedger(file)) this.schedule(file, 'startup');
       }
@@ -74,7 +69,7 @@ module.exports = class DebtBalances extends Plugin {
 
   onunload() {
     this.active = false;
-    this.power.detach();
+    this.deferred.clear();
     for (const file of this.pending.keys()) this.cancel(file);
     this.local.clear();
   }
@@ -91,6 +86,28 @@ module.exports = class DebtBalances extends Plugin {
     });
   }
 
+  // Native row commands can move directly into a header without an input
+  // event. Exclude document loads and ordinary typing (including long pauses).
+  tableResized(update) {
+    if (!update.docChanged || update.startState.doc.lines === update.state.doc.lines) return;
+    if (!update.state.field(editorLivePreviewField, false)) return;
+    if (update.transactions.some(t => t.isUserEvent('set') || t.annotation(Transaction.addToHistory) === false)) return;
+    const cm = update.view;
+    const doc = cm.dom.ownerDocument;
+    const cell = doc.activeElement?.closest(CELL);
+    // Deleting the entire table removes its focused cell in the same update.
+    if (!cm.dom.contains(cell) && !update.transactions.some(t => t.annotation(Transaction.userEvent) === 'delete')) return;
+    const view = this.views().find(v => v.editor?.cm === cm);
+    const file = view?.file;
+    if (!isLedger(file)) return;
+    // CodeMirror does not allow nested dispatches during an update.
+    queueMicrotask(() => {
+      if (view.file === file && cm.state.doc === update.state.doc && !this.local.has(doc)) {
+        this.commit(view, file);
+      }
+    });
+  }
+
   watch(doc) {
     const record = event => {
       const cell = event.target.closest?.(CELL);
@@ -104,9 +121,6 @@ module.exports = class DebtBalances extends Plugin {
     }
     this.registerDomEvent(doc, 'keydown', event => {
       if (event.key === 'Backspace' || event.key === 'Delete') record(event);
-    }, true);
-    this.registerDomEvent(doc, 'focusin', event => {
-      if (event.target.closest?.(CELL)) this.power.attach();
     }, true);
     this.registerDomEvent(doc, 'focusout', event => {
       // Wait until Tab/click has established the next active element.
@@ -126,7 +140,9 @@ module.exports = class DebtBalances extends Plugin {
       this.local.delete(doc);
       this.commit(view, file);
     }
-    this.power.release();
+    for (const [file, issue] of this.deferred) {
+      if (!this.editing(file)) this.feedback(file, issue);
+    }
     for (const [file, request] of this.pending) {
       if (request.waiting && !this.editing(file)) this.schedule(file, 'released');
     }
@@ -142,20 +158,19 @@ module.exports = class DebtBalances extends Plugin {
       return;
     }
     try {
-      updateEditor(view.editor, Boolean(this.power.plugin));
+      const issue = updateEditor(view.editor);
       // A forced save before Obsidian processes the CM change can leave its
       // Properties panel stale. Flush the pending change, or use native autosave.
       const change = view.currentMode?.requestOnInternalDataChange;
       if (typeof change?.run === 'function') {
         change.run();
-        void view.save().catch(error => this.report(file, error));
+        void view.save().catch(error => this.feedback(file, error.message));
       } else {
         view.requestSave();
       }
-      this.power.committed(file, 'local');
-      this.errors.delete(file);
+      this.feedback(file, issue);
     } catch (error) {
-      this.report(file, error);
+      this.feedback(file, error.message);
     }
   }
 
@@ -168,16 +183,15 @@ module.exports = class DebtBalances extends Plugin {
     this.pending.delete(file);
   }
 
-  // Vault events don't identify their author. Only local cell input takes
+  // Vault events don't identify their author. Only local table edits take
   // the immediate path. Collect all other changes independently per file.
   schedule(file, reason = 'external') {
     this.cancel(file);
     if (!this.current(file)) return;
-    this.power.attach();
     const request = { reason };
     this.pending.set(file, request);
     request.timer = setTimeout(() => {
-      void this.refresh(file, request).catch(error => this.report(file, error)).finally(() => {
+      void this.refresh(file, request).catch(error => this.feedback(file, error.message)).finally(() => {
         if (!request.waiting && this.pending.get(file) === request) this.pending.delete(file);
       });
     }, reason === 'external' ? EXTERNAL_DELAY : 0);
@@ -192,22 +206,35 @@ module.exports = class DebtBalances extends Plugin {
     if (!ready()) return;
     const current = await this.app.vault.read(file);
     if (!ready()) return;
-    if (updateBalance(current, getFrontMatterInfo) !== current) {
-      let applied = false;
+    let plan = planBalance(current, getFrontMatterInfo);
+    if (plan.markdown !== current) {
       await this.app.vault.process(file, latest => {
         if (!ready()) return latest;
-        applied = true;
-        return updateBalance(latest, getFrontMatterInfo);
+        plan = planBalance(latest, getFrontMatterInfo);
+        return plan.markdown;
       });
-      if (!applied) return;
+      if (!ready()) return;
     }
-    if (this.current(file)) this.power.committed(file, request.reason);
-    this.errors.delete(file);
+    // A background scan must not open a notice for every invalid ledger.
+    if (!plan.issue || request.reason === 'local' || this.views().some(view => view.file === file)) {
+      this.feedback(file, plan.issue);
+    }
   }
 
-  report(file, error) {
-    if (!this.current(file) || this.errors.get(file) === error.message) return;
-    this.errors.set(file, error.message);
-    new Notice(`Debt Balances: check ${file.basename}. ${error.message}`);
+  feedback(file, issue) {
+    this.deferred.delete(file);
+    if (!issue) {
+      this.errors.delete(file);
+      return;
+    }
+    if (!this.current(file) || this.errors.get(file) === issue) return;
+    // Moving from Date to Concept to Amount makes a valid new row look
+    // incomplete for a few cells. Only report what remains on table exit.
+    if (this.editing(file)) {
+      this.deferred.set(file, issue);
+      return;
+    }
+    this.errors.set(file, issue);
+    new Notice(`Debt Balances · ${file.basename} — ${issue}`);
   }
 };

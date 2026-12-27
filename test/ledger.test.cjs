@@ -1,13 +1,14 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const { parseDocument } = require('yaml');
-const { readLedger } = require('../src/ledger');
-const { updateBalance } = require('../src/frontmatter');
+const { parseLedger } = require('../src/ledger');
+const readLedger = text => parseLedger(text)?.cents;
+const { planBalance } = require('../src/frontmatter');
 
 const header = '## Transactions\n\n| Date | Concept | Amount (€) |\n| --- | --- | ---: |\n';
 const balanceRow = '| | Balance | <span class="ptb" data-f="=ROUND(SUM(C:C),2)">0</span> |\n';
 const payment = '| 2026-12-01 | Sample | 5.00 |\n';
-const ledger = header + balanceRow + payment;
+const ledger = header + payment;
 
 // Matches Obsidian's getFrontMatterInfo boundaries for these fixtures.
 function frontMatterInfo(note) {
@@ -18,12 +19,12 @@ function frontMatterInfo(note) {
   const to = from + closing.index;
   return { exists: true, from, to, contentStart: to + closing[0].length };
 }
-const update = (note) => updateBalance(note, frontMatterInfo);
+const update = (note) => planBalance(note, frontMatterInfo).markdown;
 
 test('balances use exact cents and keep blank drafts out of the sum', () => {
   const rows = '| | | |\n| 2026-12-01 | A \\| B | 0.10 |\n| 2026-12-01 | C | 0.20 |\n| 2026-12-01 | Repay | -0.30 |\n';
-  assert.equal(readLedger(header + balanceRow + rows), 0);
-  assert.equal(readLedger(header + balanceRow + '| 2026-12-01 | Pay | -1.25 |\n'), -125);
+  assert.equal(readLedger(header + rows), 0);
+  assert.equal(readLedger(header + '| 2026-12-01 | Pay | -1.25 |\n'), -125);
 });
 
 test('fenced and commented examples never become ledger headings', () => {
@@ -66,16 +67,50 @@ test('broken table boundaries and incomplete rows invalidate the balance', () =>
   assert.equal(readLedger(ledger + '\n' + header + payment), null);
 });
 
-test('requires a valid balance formula in the first body row', () => {
+test('starts with the first transaction and rejects old total rows', () => {
   assert.equal(readLedger(ledger), 500);
-  assert.equal(readLedger(header + '| | Balance | =ROUND(SUM(C:C), 2) |\n' + payment), 500);
-  assert.equal(readLedger(header + '| | Balance | =ROUND (SUM(C:C),2) |\n' + payment), 500);
-  assert.equal(readLedger(header + '| | Balance | 99 |\n' + payment), null);
-  assert.equal(readLedger(ledger + '| | Balance | 99 |\n'), null);
-  assert.equal(readLedger(ledger + balanceRow), null);
-  assert.equal(readLedger(header), null);
-  assert.equal(readLedger(header + payment), null);
-  assert.equal(readLedger(header + '| | Balance | =RO UND(SUM(C:C),2) |\n' + payment), null);
+  assert.equal(readLedger(header + balanceRow + payment), null);
+  assert.equal(readLedger(header + '| | Balance | =SUM(C:C) |\n' + payment), null);
+  assert.equal(readLedger(header + '| 2026-03-01 | Balance | 10 |\n'), 1000);
+});
+
+test('empty native tables are settled, missing or broken tables require review', () => {
+  for (const body of [header, header.trimEnd(), header + '| | | |\n| | | |\n']) {
+    assert.equal(readLedger(body), 0);
+    assert.match(update(body), /balance_cents: 0\n/);
+  }
+  for (const body of ['', '## Transactions\n', header.replace('Date','Time'), header.replace('---:', '123')]) {
+    const note = '---\nbalance_cents: 900\n---\n' + body;
+    const plan = planBalance(note, frontMatterInfo);
+    assert.equal(plan.markdown, note.replace('900', 'null'));
+    assert.match(plan.issue, /Transactions|Date|separator/);
+  }
+});
+
+test('reports the first problem and counts transaction rows including blank rows', () => {
+  for (const [row, reason] of [
+    ['| | Test | 1 |', /missing date/i],
+    ['| 2026-02-29 | Test | 1 |', /invalid date/i],
+    ['| 2026-01-01 | | 1 |', /missing concept/i],
+    ['| 2026-01-01 | Test | |', /missing amount/i],
+    ['| 2026-01-01 | Test | 12. |', /invalid amount/i],
+    ['| 2026-01-01 | Test | 1,20 |', /invalid amount/i],
+    ['| 2026-01-01 | Test | 1 | extra |', /three cells/i],
+  ]) {
+    const bad = ledger + '| | | |\n' + row;
+    const { issue, markdown } = planBalance(bad, frontMatterInfo);
+    assert.match(issue, /Row 3/);
+    assert.match(issue, reason);
+    assert.match(markdown, /balance_cents: null/);
+    assert.equal(planBalance(markdown, frontMatterInfo).issue, issue);
+    assert.equal(update(markdown), markdown);
+  }
+});
+
+test('reported errors do not echo private cell values and cannot overflow cents', () => {
+  assert.doesNotMatch(parseLedger(ledger + '| 2026-12-01 | Private | Extra |').issue, /Private|Extra/);
+  assert.equal(readLedger(ledger.replace('5.00', '90071992547409.91')), Number.MAX_SAFE_INTEGER);
+  assert.equal(readLedger(ledger.replace('5.00', '90071992547409.92')), null);
 });
 
 test('works alongside agent claims, recalculating after release', () => {
@@ -137,33 +172,4 @@ test('invalidates an escaped balance key and reports metadata with indirect ledg
   assert.throws(() => update(`---\nlabel: &fields {ai_claimed_at: now}\n<<: *fields\n---\n${ledger}`), /explicit top-level frontmatter keys/);
   const unrelated = '---\ndefaults: &fields {state: filed}\n<<: *fields\n---\n# Receipts\n';
   assert.equal(update(unrelated), unrelated);
-});
-
-test('the formula edit is limited to the result text in a validated, unclaimed ledger', () => {
-  const { planBalance } = require('../src/frontmatter');
-  const body = ledger.replace('5.00', '-27.66');
-  const original = '---\nbalance_cents: -4000 # keep\n---\n' + body;
-  for (const note of [original, original.replace('-4000', '-2766'), body]) {
-    const { formula, markdown } = planBalance(note, frontMatterInfo);
-    assert.equal(formula.insert, '-27.66');
-    assert.equal(note.slice(0, formula.from) + formula.insert + note.slice(formula.to),
-      note.replace('>0</span>', '>-27.66</span>'));
-    assert.match(markdown, /balance_cents: -2766/);
-  }
-  for (const protectedNote of [
-    original.replace('balance_cents', 'ai_claimed_by: test\nbalance_cents'),
-    original.replace('-27.66', '12.'),
-    original.replace('C:C', 'C2:C5'),
-    original.replace('>0</span>', '>€0.00</span>'),
-  ]) {
-    assert.ok(!planBalance(protectedNote, frontMatterInfo).formula);
-  }
-});
-
-test('formula offsets bypass identical fenced examples, BOM, and CRLF', () => {
-  const { planBalance } = require('../src/frontmatter');
-  const original = ('\uFEFF---\nbalance_cents: 500\n---\n~~~\n' + ledger + '~~~\n' + ledger).replaceAll('\n', '\r\n');
-  const { formula } = planBalance(original, frontMatterInfo);
-  assert.equal(formula.from, original.lastIndexOf('>0</span>') + 1);
-  assert.equal(formula.insert, '5');
 });

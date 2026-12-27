@@ -37,11 +37,10 @@ test('external edits settle independently after five quiet seconds and respect c
   assert.equal(disk(overview), ledger('7.89', '100'));
 });
 
-test('enabling or reloading the updater reconciles saved data and restores the Power Tables hook', async t => {
+test('enabling or reloading the updater reconciles saved data', async t => {
   const { page, enter, state, exitTable, disk } = await desktop(t);
   await page.evaluate(async () => {
     await app.plugins.disablePlugin('debt-balances');
-    await app.plugins.disablePlugin('powertables');
   });
   await enter();
   await page.keyboard.type('2.34');
@@ -52,7 +51,6 @@ test('enabling or reloading the updater reconciles saved data and restores the P
   assert.match(disk(), /balance_cents: 100\n/);
   await page.evaluate(async () => {
     await app.plugins.enablePlugin('debt-balances');
-    await app.plugins.enablePlugin('powertables');
   });
   await wait(1700);
   assert.match(disk(), /balance_cents: 1234\n/);
@@ -65,10 +63,9 @@ test('enabling or reloading the updater reconciles saved data and restores the P
   await exitTable();
   await wait(1400);
   assert.equal((await state()).balance, '1230');
-  assert.equal((await state()).formula, '12.3');
 });
 
-test('a remote intermediate amount must not sync a new formula back before the quiet period', async t => {
+test('a remote intermediate amount must not update the property before the quiet period', async t => {
   const { open, disk, sample, vault } = await desktop(t);
   await open('Elsewhere.md');
   const stale = value => ledger().replace('| Sample | 1 |', '| Sample | ' + value + ' |');
@@ -80,13 +77,12 @@ test('a remote intermediate amount must not sync a new formula back before the q
   assert.equal(disk(), stale('12.34'));
   await wait(3200);
   assert.match(disk(), /balance_cents: 1234\n/);
-  assert.match(disk(), /data-f="[^"]+">12\.34<\/span>/);
 });
 
 test('an earlier file change cannot interrupt a newly focused cell or overwrite it later', async t => {
   const { page, enter, state, disk, sample, vault, open } = await desktop(t);
   await open('Elsewhere.md');
-  fs.writeFileSync(join(vault, sample), ledger('12', '100').replace('>12</span>', '>1</span>'));
+  fs.writeFileSync(join(vault, sample), ledger('12', '100'));
   await wait(1400);
   await open(sample);
   await enter();
@@ -96,7 +92,6 @@ test('an earlier file change cannot interrupt a newly focused cell or overwrite 
   assert.equal(paused.col, 2, JSON.stringify(paused));
   assert.equal(paused.text, '12');
   assert.equal(paused.balance, '100');
-  assert.equal(paused.formula, '1');
   await page.keyboard.type('.35');
   await page.keyboard.press('Shift+Tab');
   await wait(950);
@@ -105,7 +100,6 @@ test('an earlier file change cannot interrupt a newly focused cell or overwrite 
   await open('Elsewhere.md');
   await wait(2000);
   assert.match(disk(), /balance_cents: 1235\n/);
-  assert.match(disk(), /data-f="[^"]+">12\.35<\/span>/);
 });
 
 test('a saved stale ledger is reconciled on launch, with no external timer required', async t => {
@@ -115,19 +109,14 @@ test('a saved stale ledger is reconciled on launch, with no external timer requi
   assert.equal((await state()).balance, '789');
 });
 
-test('unrelated tables still recalculate, and disabling Debt Balances releases Power Tables', async t => {
-  const { page, open, enter, state, sample } = await desktop(t);
-  await page.evaluate(async data => { await app.vault.create('Outside.md', data); }, ledger());
-  await open('Outside.md');
-  await enter();
-  await page.keyboard.type('2');
-  await wait(1400);
-  assert.equal((await state()).formula, '12');
-  await open(sample);
-  await page.evaluate(() => app.plugins.disablePlugin('debt-balances'));
-  await enter();
-  await page.keyboard.type('3');
-  await wait(1400);
-  assert.equal((await state()).formula, '13');
+test('adding a row from disk to the open ledger still waits for the external quiet period', async t => {
+  const { disk, sample, state, vault } = await desktop(t);
+  const updated = ledger().replace('\n\nAfter table', '\n| 2026-12-02 | Second | 2 |\n\nAfter table');
+  fs.writeFileSync(join(vault, sample), updated);
+  await wait(2200);
   assert.equal((await state()).balance, '100');
+  assert.equal(disk(), updated);
+  await wait(4400);
+  assert.equal((await state()).balance, '300');
+  assert.equal(disk(), updated.replace('balance_cents: 100', 'balance_cents: 300'));
 });

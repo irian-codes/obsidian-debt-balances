@@ -1,7 +1,7 @@
 {
   "id": "debt-balances",
   "name": "Debt Balances",
-  "version": "0.1.4",
+  "version": "0.2.0",
   "minAppVersion": "1.10.0",
   "description": "Updates the balance_cents property of Markdown debt ledgers for Obsidian Bases.",
   "author": "Irian",
