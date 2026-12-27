@@ -142,7 +142,7 @@ function parseLedger(markdown) {
     const row = 'Row ' + (index - first + 1);
     const cells = splitRow(lines[index]);
     if (!cells) {
-      if (ISO_DATE.test(lines[index].trim()) || lines.slice(index).some(looksLikeRow)) {
+      if (lines.slice(index).some(line => looksLikeRow(line) || ISO_DATE.test(line.trim()))) {
         return invalid(row + ' breaks the Transactions table. Keep the rows together.');
       }
       break;

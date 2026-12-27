@@ -19,7 +19,7 @@ node scripts/migrate.cjs "$copies" --out "$output"
 diff -ru "$copies" "$output"
 ```
 
-The [converter](../scripts/migrate.cjs) checks all direct Markdown files before writing. It accepts a single `## Transactions` heading, explicit integer `balance_cents` and the standard three columns. It recognizes the leading undated **Balance** row with `=SUM(C:C)` or `=ROUND(SUM(C:C),2)`, plain or in the supported numeric Power Tables span. It unwraps the original dark header styling. Already native ledgers pass through unchanged.
+The [converter](../scripts/migrate.cjs) checks all direct Markdown files before writing. It accepts a single `## Transactions` heading, explicit integer `balance_cents` and the standard three columns. It recognizes the leading undated **Balance** row with `=SUM(C:C)` or `=ROUND(SUM(C:C),2)`, plain or in the supported numeric Power Tables span. For styled headers, all three cells must use the original dark style and the Amount column must be right-aligned (for example, `---:`). The converter stops on mixed styles or an unsupported alignment so you can review the appearance before changing any notes. Plain headers keep their alignment. Already native ledgers pass through unchanged.
 
 Check the diff privately. A successful conversion changes only the header markup and removes the formula row. All transaction lines, including blank rows, spacing and order, must match exactly. The converter checks the numeric formula cache when present, recomputes each balance from transactions, compares the net and reads back the new files. It never writes to the originals or reuses an existing output directory.
 

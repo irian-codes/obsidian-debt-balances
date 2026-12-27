@@ -59,6 +59,9 @@ test('broken table boundaries and incomplete rows invalidate the balance', () =>
   assert.equal(readLedger(ledger + '    ' + payment), 1000);
   assert.equal(readLedger(ledger + '    Interrupted here\n' + payment), null);
   assert.equal(readLedger(ledger + '2026-12-02\n'), null);
+  assert.equal(readLedger(header + '\n2026-12-02\n'), null);
+  assert.equal(readLedger(ledger + '\n2026-12-02\n'), null);
+  assert.equal(readLedger(ledger + '\n## Notes\n2026-12-02\n'), 500);
   assert.equal(readLedger(ledger + payment.slice(1)), null);
   assert.equal(readLedger(ledger + '| 2026-12-02 | Missing amount | |\n'), null);
   assert.equal(readLedger(ledger + '| 2026-12-02 | Local decimal comma | 1,50 |\n'), null);

@@ -22,7 +22,7 @@ Switch to Live Preview. The `balance_cents` property starts at **1234**. Change 
 - Use one `## Transactions` section. Keep the column names and order shown above. The first row below the separator is a transaction.
 - Each entry needs a valid `YYYY-MM-DD` date, a concept and a signed or unsigned amount. Use a decimal point and up to two fractional digits. To preserve history, add a reversing entry for a cancellation or adjustment.
 - A table with just the header and separator has a zero balance. Fully blank rows are ignored. Transactions that cancel each other also give zero.
-- An incomplete entry such as `12.`, a broken table or a missing table in a tracked note sets the property to `null`. The example Base shows **Check ledger** and **Check ledgers**. A brief notice after editing identifies the problem and, when possible, the row. Count from the first data row, including blanks. Correct the entry to restore the balance.
+- An incomplete entry such as `12.`, a broken table or a missing table in a tracked note sets the property to `null`. The example Base shows **Check ledger** and **Check ledgers**. A brief notice after editing identifies the problem and, when possible, the row. Count from the first data row, including blanks. Keep standalone dates inside transaction rows or under a separate level-two heading. Correct the entry to restore the balance.
 
 ## Build and install
 

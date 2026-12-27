@@ -33,6 +33,25 @@ test('accepts both legacy plain formulas and a ledger with no transactions', () 
   assert.equal(migrateLedger(empty).markdown, native.replace('-1234', '0').replace(entries, ''));
 });
 
+test('empty frontmatter cannot borrow a balance from the note body', () => {
+  for (const prefix of ['---\n', '---\r\n', '# A preface\n']) {
+    assert.throws(() => migrateLedger(prefix + old), /frontmatter|YAML/);
+  }
+});
+
+test('refuses header formatting that native styles cannot preserve', () => {
+  for (const alignment of ['---', ':---:', ':---']) {
+    const changed = old.replace('---------:', alignment);
+    assert.throws(() => migrateLedger(changed), /right-align/i);
+    const plain = changed.replace(styled, columns);
+    assert.equal(migrateLedger(plain).markdown, plain.replace(formula, ''));
+  }
+  const mixed = old.replace(/<span [^>]+>Date<\/span>/, 'Date');
+  assert.throws(() => migrateLedger(mixed), /formatting/);
+  const extraClass = old.replace('Lunch', '<span class="extra ptb">Lunch</span>');
+  assert.throws(() => migrateLedger(extraClass), /formatting/);
+});
+
 test('stops on discrepancies, unsafe metadata, unknown styles or ambiguous examples', () => {
   for (const [source, message] of [
     [old.replace('7.66', '7.67'), /Transactions differ/],
@@ -45,6 +64,7 @@ test('stops on discrepancies, unsafe metadata, unknown styles or ambiguous examp
     [old.replace('#374151', '#FF0000'), /formatting/],
     [old.replace('Lunch', '<span class="ptb">Lunch</span>'), /formatting/],
     [old.replace('7.66', '7.'), /invalid amount/],
+    [old.replace(entries, entries + '\n2026-01-04\n'), /breaks the Transactions table/],
     [old + '\n## Transactions\n', /unambiguous/],
     [old.replace('# Sample', '# Sample\n\n~~~') + '~~~\n', /outside/],
     [old.replace('# Sample', '# Sample\n\n~~~') + '~~~\nTransactions\n---\n' + columns + separator + entries, /outside/],

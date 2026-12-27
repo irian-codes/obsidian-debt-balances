@@ -9,8 +9,8 @@ const FORMULA = /^=(?:SUM\(C:C\)|ROUND\(SUM\(C:C\),2\))$/i;
 const CACHED = /^<span class="ptb" data-f="([^"]+)">([^<>]+)<\/span>$/;
 
 function migrateLedger(source) {
-  const block = /^\uFEFF?---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*\r?\n/.exec(source);
-  if (!block) throw new Error('Expected frontmatter with a saved balance.');
+  const block = /^\uFEFF?---[ \t]*\r?\n([\s\S]*?)^---[ \t]*\r?\n/m.exec(source);
+  if (block?.index !== 0) throw new Error('Expected frontmatter with a saved balance.');
   const { contents, errors, warnings } = parseDocument(block[1], { merge: true, prettyErrors: false });
   if (errors.length || warnings.length || !isMap(contents) ||
       contents.items.some(({ key }) => !isScalar(key) || typeof key.value !== 'string')) {
@@ -38,12 +38,21 @@ function migrateLedger(source) {
     if (cache && amountInCents(cache[2]) !== BigInt(saved.value)) throw new Error('Cached total differs from balance_cents.');
     // Refuse to edit a fenced or commented example beside a real native ledger.
     if (parseLedger(body)?.cents !== null) throw new Error('Balance row is outside the active ledger.');
-    lines[header] = lines[header].replace(HEADER, '$1');
+    const styled = lines[header].match(HEADER);
+    if (styled) {
+      if (styled.length !== 3) throw new Error('Review mixed header formatting.');
+      if (!/^-{3,}:$/.test(splitRow(lines[header + 1])?.[2])) {
+        throw new Error('The styled header requires a right-aligned Amount column.');
+      }
+      lines[header] = lines[header].replace(HEADER, '$1');
+    }
     lines.splice(first, 1);
   }
 
   const next = lines.join('\n');
-  if (/class=["']ptb\b|\bdata-f=/i.test(next)) throw new Error('Review remaining Power Tables formatting.');
+  if (/\bclass\s*=\s*["'][^"'<>]*\bptb\b|\bdata-f\s*=/i.test(next)) {
+    throw new Error('Review remaining Power Tables formatting.');
+  }
   const ledger = parseLedger(next);
   if (!ledger || ledger.issue) throw new Error(ledger?.issue ?? 'No active ledger.');
   if (ledger.cents !== saved.value) throw new Error('Transactions differ from balance_cents.');
